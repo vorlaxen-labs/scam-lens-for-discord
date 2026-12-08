@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/vorlaxen-labs/Agent-Skills/main/docs/schemas/agent-skills-hubs-subscription-v1.schema.json",
+  "version": 1,
+  "hubs": {
+    "vorlaxen-skills-hub": {
+      "hubId": "vorlaxen-skills-hub",
+      "source": "vorlaxen-labs/skills-hub",
+      "ref": "main",
+      "manifestPath": "agent-skills.hub.json",
+      "addedAt": "2026-10-29T17:30:44.835Z"
+    }
+  }
+}

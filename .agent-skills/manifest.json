@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/vorlaxen-labs/Agent-Skills/main/docs/schemas/install-manifest-v3.schema.json",
+  "schemaVersion": 3,
+  "cliVersion": "3.0.4",
+  "platform": "cursor",
+  "skills": [
+    "global"
+  ],
+  "remote": "main",
+  "installedAt": "2026-10-29T17:30:43.167Z",
+  "conflictPolicy": {
+    "default": "append",
+    "overrides": {
+      "AGENTS.md": "append",
+      "CLAUDE.md": "append",
+      ".github/copilot-instructions.md": "append",
+      ".cursor/rules/*": "replace",
+      ".claude/rules/*": "replace",
+      ".cursor/skills/*": "replace",
+      ".agent-skills/*": "replace"
+    }
+  },
+  "written": [
+    "/home/vorlaxen/Desktop/VorlaxenProject/Packages/ScamLensForDiscord/.cursor/rules/global.mdc",
+    "/home/vorlaxen/Desktop/VorlaxenProject/Packages/ScamLensForDiscord/.agents/skills/global/SKILL.md",
+    "/home/vorlaxen/Desktop/VorlaxenProject/Packages/ScamLensForDiscord/.cursor/skills/global/SKILL.md"
+  ],
+  "skipped": [],
+  "writtenBySkill": {
+    "global": [
+      "/home/vorlaxen/Desktop/VorlaxenProject/Packages/ScamLensForDiscord/.cursor/rules/global.mdc",
+      "/home/vorlaxen/Desktop/VorlaxenProject/Packages/ScamLensForDiscord/.cursor/skills/global/SKILL.md"
+    ]
+  },
+  "contentHashes": {
+    "/home/vorlaxen/Desktop/VorlaxenProject/Packages/ScamLensForDiscord/.cursor/rules/global.mdc": "5d0eb6fb349f5caacb60b4f229bb8af4aa25715d9a01aee42036db024dc90b54",
+    "/home/vorlaxen/Desktop/VorlaxenProject/Packages/ScamLensForDiscord/.agents/skills/global/SKILL.md": "90ae185c745a3a4f4c2971b4889997e270aee9409625c1d0e2c774c5a2ac17cb",
+    "/home/vorlaxen/Desktop/VorlaxenProject/Packages/ScamLensForDiscord/.cursor/skills/global/SKILL.md": "90ae185c745a3a4f4c2971b4889997e270aee9409625c1d0e2c774c5a2ac17cb"
+  }
+}

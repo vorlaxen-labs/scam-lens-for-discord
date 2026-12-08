@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/vorlaxen-labs/Agent-Skills/main/docs/schemas/skills-lock-v1.schema.json",
+  "version": 1,
+  "skills": {
+    "bar-js": {
+      "source": "vorlaxen-labs/skills-hub",
+      "sourceType": "github",
+      "skillPath": "skills/bar-js/SKILL.md",
+      "computedHash": "985358d9e2fae39231506cf5b0989576dbc3ad2cc45bfb7a8e394c9830ddcfac",
+      "ref": "main"
+    },
+    "huk-js": {
+      "source": "vorlaxen-labs/skills-hub",
+      "sourceType": "github",
+      "skillPath": "skills/huk-js/SKILL.md",
+      "computedHash": "0f462ad62520695324973b568871dc1564a068171cffdc48ed1df56ce4f8689c",
+      "ref": "main"
+    }
+  }
+}
