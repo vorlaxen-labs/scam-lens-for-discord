@@ -76,6 +76,7 @@ export class DetectionLogService {
       action: context.actionTaken,
       distance: context.hammingDistance ?? undefined,
       guildName,
+      channelId: context.channelId,
       trustScore: context.trustScore,
     };
 
@@ -90,6 +91,8 @@ export class DetectionLogService {
       phashStrictThreshold: context.phashStrictThreshold,
       domainMatches: context.domainMatches,
       imageMatches: context.imageMatches,
+      behaviorMatches: context.behaviorMatches,
+      forensics: context.forensics,
       metadataJson: context.metadataJson,
       trustScore: context.trustScore,
     };
@@ -118,8 +121,6 @@ export class DetectionLogService {
 
     if (centralLogId) {
       targets.push({ channelId: centralLogId, technical: true });
-    } else if (guildLogId) {
-      targets.push({ channelId: guildLogId, technical: false });
     }
 
     return targets;

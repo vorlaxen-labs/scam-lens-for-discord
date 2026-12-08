@@ -34,7 +34,20 @@ export interface BotEvent<T extends keyof ClientEvents = keyof ClientEvents> {
 
 export type ActionMode = 0 | 1 | 2;
 
-export type DetectionType = 'image' | 'domain' | 'dual';
+export type DetectionType = 'image' | 'domain' | 'dual' | 'behavior';
+
+export type BehaviorPattern =
+  | 'probe_image_burst'
+  | 'cross_channel_probe_images'
+  | 'cross_channel_image_spam';
+
+export interface BehaviorMatch {
+  pattern: BehaviorPattern;
+  probeCount: number;
+  imageCount: number;
+  distinctChannels: number;
+  probeMessageIds: string[];
+}
 
 export interface GuildSettings {
   guildId: string;
@@ -71,6 +84,19 @@ export interface ScanResult {
   images: ImageMatch[];
 }
 
+export interface DetectionForensics {
+  source: 'create' | 'update';
+  editedAt?: string | null;
+  behaviorMatches?: BehaviorMatch[];
+  probeCount?: number;
+  probeDeletedCount?: number;
+  probeChannelIds?: string[];
+  probeMessageIds?: string[];
+  imageCount?: number;
+  autoBanEligible?: boolean;
+  timeoutSeconds?: number | null;
+}
+
 export interface DetectionContext {
   operationId: string;
   guildId: string;
@@ -86,6 +112,8 @@ export interface DetectionContext {
   metadataJson: string;
   domainMatches: DomainMatch[];
   imageMatches: ImageMatch[];
+  behaviorMatches?: BehaviorMatch[];
+  forensics?: DetectionForensics;
   phashThreshold: number;
   phashStrictThreshold: number;
   actionMode: ActionMode;
@@ -102,6 +130,8 @@ export interface DetectionTechnicalContext extends DetectionEmbedContext {
   phashStrictThreshold: number;
   domainMatches: DomainMatch[];
   imageMatches: ImageMatch[];
+  behaviorMatches?: BehaviorMatch[];
+  forensics?: DetectionForensics;
   metadataJson: string;
   trustScore: number;
 }
@@ -116,6 +146,7 @@ export interface DetectionEmbedContext {
   action: string;
   distance?: number;
   guildName?: string;
+  channelId?: string;
   trustScore?: number;
 }
 
@@ -165,4 +196,5 @@ export interface Services {
   messageDedupRepository: import('../../infra/database/repositories/message-dedup.repository.js').MessageDedupRepository;
   presenceService: import('../../services/presence.service.js').PresenceService;
   telemetryService: import('../../services/telemetry.service.js').TelemetryService;
+  probeTrackerService?: import('../../services/probe-tracker.service.js').ProbeTrackerService;
 }

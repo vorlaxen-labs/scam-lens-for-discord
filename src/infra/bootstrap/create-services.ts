@@ -14,6 +14,7 @@ import { GuildSettingsService } from '../../services/guild-settings.service.js';
 import { PhashService } from '../../services/phash.service.js';
 import { ScamDetectionService } from '../../services/scam-detection.service.js';
 import { PresenceService } from '../../services/presence.service.js';
+import { ProbeTrackerService } from '../../services/probe-tracker.service.js';
 import { TelemetryService } from '../../services/telemetry.service.js';
 import type { Services } from '../../shared/types/index.js';
 import type { Client } from 'discord.js';
@@ -39,6 +40,7 @@ export function createServices(client: Client): Services {
   const telemetryService = new TelemetryService(client);
   const scamDetectionService = new ScamDetectionService(guildSettingsService, detectionLogService);
   const cooldownService = new CooldownService();
+  const probeTrackerService = new ProbeTrackerService();
   const presenceService = new PresenceService(client, () => ({
     guildCount: client.guilds.cache.size,
     globalDomainCount: domainBlocklistService.getGlobalDomainCount(),
@@ -58,6 +60,7 @@ export function createServices(client: Client): Services {
     cooldownService,
     messageDedupRepository,
     presenceService,
+    probeTrackerService,
   };
 }
 

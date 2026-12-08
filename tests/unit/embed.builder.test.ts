@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EmbedBuilder } from '../../src/shared/embed/embed.builder.js';
 
 describe('EmbedBuilder', () => {
-  it('formats detection embed with structured fields', () => {
+  it('formats simple non-technical detection embed for guild log channel', () => {
     const embed = EmbedBuilder.detection({
       operationId: 'SL-01TEST',
       userId: '885902148284604487',
@@ -13,15 +13,21 @@ describe('EmbedBuilder', () => {
       action: 'log',
       distance: 0,
       guildName: 'Vorlaxen Labs',
+      channelId: 'ch-123',
+      trustScore: 95,
     });
 
     expect(embed.title).toBe('Scam Detected');
     expect(embed.description).toContain('SL-01TEST');
     expect(embed.fields?.length).toBe(4);
     expect(embed.fields?.[0]?.name).toBe('User');
+    expect(embed.fields?.[1]?.name).toBe('Channel');
+    expect(embed.fields?.[1]?.value).toBe('<#ch-123>');
     expect(embed.fields?.[2]?.value).toBe('Log only');
     expect(embed.fields?.[3]?.name).toBe('Image');
-    expect(embed.fields?.[3]?.value).toContain('Exact match');
+    expect(embed.fields?.[3]?.value).toBe('Known scam image detected');
+    expect(embed.fields?.[3]?.value).not.toContain('c03f3f9080fede18');
+    expect(embed.fields?.[3]?.value).not.toContain('Trust score');
   });
 
   it('formats technical detection embed with pHash and reference details', () => {
@@ -60,12 +66,89 @@ describe('EmbedBuilder', () => {
     });
 
     expect(embed.title).toBe('Scam Detected · Technical Report');
-    const phashField = embed.fields?.find((field) => field.name === 'pHash Analysis');
+    const phashField = embed.fields?.find((field) => field.name?.startsWith('pHash Analysis'));
     expect(phashField?.value).toContain('4.webp');
     expect(phashField?.value).toContain('seed');
     expect(phashField?.value).toContain('Hamming distance:** 2');
     expect(phashField?.value).toContain('aabbccddeeff0011');
     expect(phashField?.value).toContain('c03f3f9080fede18');
+  });
+
+  it('formats technical detection embed with behavior, cross-channel, probe, and edit forensics', () => {
+    const embed = EmbedBuilder.detectionTechnical({
+      operationId: 'SL-BEH01',
+      userId: '885902148284604487',
+      username: 'scammer',
+      mention: '<@885902148284604487>',
+      type: 'behavior',
+      match: 'cross_channel_probe_images (probes:2, images:3, channels:2)',
+      action: 'delete+timeout',
+      trustScore: 80,
+      guildName: 'Vorlaxen Labs',
+      guildId: '1412898757527207968',
+      messageId: 'msg-edit-99',
+      channelId: 'ch-2',
+      actionResult: 'delete:success,probes_deleted:2/2,timeout:success',
+      actionMode: 0,
+      phashThreshold: 8,
+      phashStrictThreshold: 3,
+      domainMatches: [],
+      imageMatches: [],
+      behaviorMatches: [
+        {
+          pattern: 'cross_channel_probe_images',
+          probeCount: 2,
+          imageCount: 3,
+          distinctChannels: 2,
+          probeMessageIds: ['p-1', 'p-2'],
+        },
+      ],
+      forensics: {
+        source: 'update',
+        editedAt: '2026-12-08T20:00:00.000Z',
+        probeCount: 2,
+        probeDeletedCount: 2,
+        probeChannelIds: ['ch-1', 'ch-2'],
+        probeMessageIds: ['p-1', 'p-2'],
+        imageCount: 3,
+        autoBanEligible: false,
+        timeoutSeconds: 900,
+      },
+      metadataJson: JSON.stringify({
+        contentPreview: 'claim now',
+        attachments: [
+          { url: 'https://cdn.discordapp.com/1.png', name: '1.png' },
+          { url: 'https://cdn.discordapp.com/2.png', name: '2.png' },
+        ],
+        embedUrls: ['https://evil-promo.example'],
+      }),
+    });
+
+    expect(embed.description).toContain('Type: **Behavior**');
+    expect(embed.description).toContain('Trigger: `MessageUpdate`');
+    expect(embed.description).toContain('Trust: **80/100**');
+
+    const actionField = embed.fields?.find((field) => field.name === 'Action & Enforcement');
+    expect(actionField?.value).toContain('Not eligible (fail-safe)');
+    expect(actionField?.value).toContain('900s applied');
+
+    const messageField = embed.fields?.find((field) => field.name === 'Message & Channel');
+    expect(messageField?.value).toContain('Edited message (`MessageUpdate`)');
+    expect(messageField?.value).toContain('2026-12-08T20:00:00.000Z');
+    expect(messageField?.value).toContain('Images in message:** 3');
+
+    const behaviorField = embed.fields?.find(
+      (field) => field.name === 'Behavior & Velocity Analysis',
+    );
+    expect(behaviorField?.value).toContain('Cross-Channel Probe + Images');
+    expect(behaviorField?.value).toContain('Cross-channel (2 distinct channels)');
+    expect(behaviorField?.value).toContain('2 detected (2 deleted)');
+    expect(behaviorField?.value).toContain('<#ch-1>, <#ch-2>');
+    expect(behaviorField?.value).toContain('`p-1`, `p-2`');
+
+    const evidenceField = embed.fields?.find((field) => field.name === 'Evidence Snapshot');
+    expect(evidenceField?.value).toContain('Attachments (2)');
+    expect(evidenceField?.value).toContain('https://evil-promo.example');
   });
 
   it('formats detailed about embed with stats and guild settings', () => {

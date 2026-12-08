@@ -2,7 +2,10 @@ import { EmbedBuilder as DiscordEmbedBuilder, type APIEmbed } from 'discord.js';
 import { brandingConfig } from '../../config/index.js';
 import type {
   AboutEmbedContext,
+  BehaviorMatch,
+  BehaviorPattern,
   DetectionEmbedContext,
+  DetectionForensics,
   DetectionTechnicalContext,
   DetectionType,
   DomainMatch,
@@ -27,6 +30,8 @@ function formatDetectionType(type: DetectionType): string {
       return 'Domain';
     case 'dual':
       return 'Image + Domain';
+    case 'behavior':
+      return 'Behavior';
   }
 }
 
@@ -42,20 +47,6 @@ function formatAction(action: string): string {
     quarantine: 'User timed out',
   };
   return labels[action] ?? action;
-}
-
-function formatMatch(type: DetectionType, match: string, distance?: number): string {
-  const isHash = type === 'image' || (type === 'dual' && match.includes('hash:'));
-  const matchLine = isHash && !match.includes(' ')
-    ? `\`${match.length > 20 ? `${match.slice(0, 16)}…` : match}\``
-    : `\`${match}\``;
-
-  if (distance !== undefined) {
-    const confidence = distance === 0 ? 'Exact match' : `Similar (distance ${distance})`;
-    return `${matchLine}\n${confidence}`;
-  }
-
-  return matchLine;
 }
 
 function formatImageTechnicalBlock(image: ImageMatch, threshold: number, strict: number): string {
@@ -79,30 +70,130 @@ function formatDomainTechnicalBlock(match: DomainMatch): string {
   ].join('\n');
 }
 
+function truncateFieldValue(value: string, max = 1024): string {
+  if (value.length <= max) return value;
+  return `${value.slice(0, max - 1)}…`;
+}
+
+function formatBehaviorPattern(pattern: BehaviorPattern): string {
+  switch (pattern) {
+    case 'probe_image_burst':
+      return 'Probe + Image Burst (probe followed by rapid multi-image post)';
+    case 'cross_channel_probe_images':
+      return 'Cross-Channel Probe + Images (activity spanning multiple channels)';
+    case 'cross_channel_image_spam':
+      return 'Cross-Channel Image Spam (rapid image posts across 3+ channels)';
+  }
+}
+
+function formatBehaviorTechnicalBlock(
+  behaviorMatches: BehaviorMatch[],
+  forensics?: DetectionForensics,
+): string {
+  const lines: string[] = [];
+
+  for (const match of behaviorMatches) {
+    lines.push(`• **Pattern:** ${formatBehaviorPattern(match.pattern)}`);
+    lines.push(
+      `• **Scope:** ${match.distinctChannels > 1 ? `Cross-channel (${match.distinctChannels} distinct channels)` : 'Single channel (1 channel)'}`,
+    );
+    lines.push(
+      `• **Window totals:** ${match.probeCount} probe(s) · ${match.imageCount} image(s)`,
+    );
+  }
+
+  const probeCount = forensics?.probeCount ?? 0;
+  if (probeCount > 0) {
+    const deletedCount = forensics?.probeDeletedCount ?? 0;
+    const channels = forensics?.probeChannelIds?.length
+      ? forensics.probeChannelIds.map((id) => `<#${id}>`).join(', ')
+      : 'Unknown';
+    const ids = forensics?.probeMessageIds?.length
+      ? forensics.probeMessageIds.slice(0, 5).map((id) => `\`${id}\``).join(', ')
+      : 'None';
+    lines.push(`• **Probes:** ${probeCount} detected (${deletedCount} deleted)`);
+    lines.push(`• **Probe channels:** ${channels}`);
+    lines.push(`• **Probe IDs:** ${ids}`);
+  } else if (behaviorMatches.length === 0) {
+    lines.push('• **Probe activity:** None detected');
+  }
+
+  return truncateFieldValue(lines.join('\n'));
+}
+
+function formatMessageTechnicalBlock(
+  context: DetectionTechnicalContext,
+  forensics?: DetectionForensics,
+): string {
+  const sourceLabel =
+    forensics?.source === 'update'
+      ? 'Edited message (`MessageUpdate`)'
+      : 'New message (`MessageCreate`)';
+
+  const lines = [
+    `**Channel:** <#${context.channelId}> (\`${context.channelId}\`)`,
+    `**Message:** \`${context.messageId}\``,
+    `**Source:** ${sourceLabel}`,
+  ];
+
+  if (forensics?.source === 'update') {
+    lines.push(
+      `**Edited at:** ${forensics.editedAt ? `\`${forensics.editedAt}\`` : 'Timestamp unavailable'}`,
+    );
+  }
+
+  if (forensics?.imageCount !== undefined) {
+    lines.push(`**Images in message:** ${forensics.imageCount}`);
+  }
+
+  return truncateFieldValue(lines.join('\n'));
+}
+
 function parseMetadataPreview(metadataJson: string): string {
   try {
     const data = JSON.parse(metadataJson) as {
       contentPreview?: string | null;
       attachments?: Array<{ url: string; name: string | null }>;
+      embedUrls?: string[];
+      embedImages?: string[];
+      capturedAt?: string;
     };
     const parts: string[] = [];
     if (data.contentPreview) {
-      parts.push(`**Content:** ${data.contentPreview.slice(0, 200)}`);
+      parts.push(`**Content:**\n\`\`\`\n${data.contentPreview.slice(0, 200)}\n\`\`\``);
     }
     if (data.attachments?.length) {
-      const urls = data.attachments
-        .map((attachment) => attachment.name ?? attachment.url)
-        .slice(0, 3)
+      const items = data.attachments
+        .slice(0, 5)
+        .map((attachment) => `• ${attachment.name ?? 'unnamed'}: ${attachment.url}`)
         .join('\n');
-      parts.push(`**Attachments:**\n${urls}`);
+      parts.push(`**Attachments (${data.attachments.length}):**\n${items}`);
     }
-    const embedImages = (data as { embedImages?: string[] }).embedImages;
-    if (embedImages?.length) {
-      parts.push(`**Embed images:**\n${embedImages.slice(0, 3).join('\n')}`);
+    if (data.embedUrls?.length) {
+      parts.push(`**Embed URLs (${data.embedUrls.length}):**\n${data.embedUrls.slice(0, 3).map((u) => `• ${u}`).join('\n')}`);
     }
-    return parts.length > 0 ? parts.join('\n') : 'No message snapshot';
+    if (data.embedImages?.length) {
+      parts.push(`**Embed images (${data.embedImages.length}):**\n${data.embedImages.slice(0, 3).map((u) => `• ${u}`).join('\n')}`);
+    }
+    if (data.capturedAt) {
+      parts.push(`**Captured at:** \`${data.capturedAt}\``);
+    }
+    return parts.length > 0 ? truncateFieldValue(parts.join('\n')) : 'No message snapshot';
   } catch {
     return 'Metadata unavailable';
+  }
+}
+
+function formatSimpleSummary(type: DetectionType): string {
+  switch (type) {
+    case 'image':
+      return 'Known scam image detected';
+    case 'domain':
+      return 'Blocked scam link detected';
+    case 'dual':
+      return 'Scam image and blocked link detected';
+    case 'behavior':
+      return 'Suspicious spam behavior detected';
   }
 }
 
@@ -115,12 +206,12 @@ export class EmbedBuilder {
       .addFields(
         {
           name: 'User',
-          value: `${context.mention}\n${context.username} · \`${context.userId}\``,
+          value: `${context.mention}\n${context.username}`,
           inline: true,
         },
         {
-          name: 'Server',
-          value: context.guildName ?? 'Unknown',
+          name: context.channelId ? 'Channel' : 'Server',
+          value: context.channelId ? `<#${context.channelId}>` : (context.guildName ?? 'Unknown'),
           inline: true,
         },
         {
@@ -130,12 +221,7 @@ export class EmbedBuilder {
         },
         {
           name: formatDetectionType(context.type),
-          value: [
-            formatMatch(context.type, context.match, context.distance),
-            context.trustScore !== undefined ? `Trust score: **${context.trustScore}/100**` : null,
-          ]
-            .filter(Boolean)
-            .join('\n'),
+          value: formatSimpleSummary(context.type),
           inline: false,
         },
       )
@@ -144,9 +230,28 @@ export class EmbedBuilder {
   }
 
   static detectionTechnical(context: DetectionTechnicalContext): APIEmbed {
+    const forensics = context.forensics;
+    const behaviorMatches = context.behaviorMatches ?? forensics?.behaviorMatches ?? [];
+    const triggerLabel = forensics?.source === 'update' ? 'MessageUpdate' : 'MessageCreate';
+
+    const enforcementLines = [
+      `• **Action taken:** ${formatAction(context.action)}`,
+      `• **Server mode:** ${formatActionMode(context.actionMode)}`,
+      `• **Auto-ban:** ${forensics?.autoBanEligible ? 'Eligible' : 'Not eligible (fail-safe)'}`,
+      `• **Timeout:** ${forensics?.timeoutSeconds ? `${forensics.timeoutSeconds}s applied` : 'Not applied'}`,
+      `• **Execution:** \`${context.actionResult}\``,
+    ];
+
     const builder = new DiscordEmbedBuilder()
       .setTitle('Scam Detected · Technical Report')
-      .setDescription(`Operation \`${context.operationId}\``)
+      .setDescription(
+        [
+          `Operation \`${context.operationId}\``,
+          `Type: **${formatDetectionType(context.type)}**`,
+          `Trigger: \`${triggerLabel}\``,
+          `Trust: **${context.trustScore}/100**`,
+        ].join(' · '),
+      )
       .setColor(COLORS.technical)
       .addFields(
         {
@@ -160,29 +265,38 @@ export class EmbedBuilder {
           inline: true,
         },
         {
-          name: 'Action',
-          value: [
-            formatAction(context.action),
-            `Mode: ${formatActionMode(context.actionMode)}`,
-            `Result: ${context.actionResult}`,
-            `Trust score: ${context.trustScore}/100`,
-          ].join('\n'),
+          name: 'Message & Channel',
+          value: formatMessageTechnicalBlock(context, forensics),
           inline: true,
         },
         {
-          name: 'Message',
-          value: `Message: \`${context.messageId}\`\nChannel: <#${context.channelId}>`,
+          name: 'Action & Enforcement',
+          value: truncateFieldValue(enforcementLines.join('\n')),
           inline: false,
         },
       );
 
+    if (behaviorMatches.length > 0 || (forensics?.probeCount ?? 0) > 0) {
+      builder.addFields({
+        name: 'Behavior & Velocity Analysis',
+        value: formatBehaviorTechnicalBlock(behaviorMatches, forensics),
+        inline: false,
+      });
+    }
+
     if (context.imageMatches.length > 0) {
       builder.addFields({
-        name: 'pHash Analysis',
-        value: formatImageTechnicalBlock(
-          context.imageMatches[0]!,
-          context.phashThreshold,
-          context.phashStrictThreshold,
+        name: `pHash Analysis (${context.imageMatches.length})`,
+        value: truncateFieldValue(
+          context.imageMatches
+            .map((image) =>
+              formatImageTechnicalBlock(
+                image,
+                context.phashThreshold,
+                context.phashStrictThreshold,
+              ),
+            )
+            .join('\n\n'),
         ),
         inline: false,
       });
@@ -190,8 +304,10 @@ export class EmbedBuilder {
 
     if (context.domainMatches.length > 0) {
       builder.addFields({
-        name: 'Domain Blocklist',
-        value: context.domainMatches.map(formatDomainTechnicalBlock).join('\n\n'),
+        name: `Domain Blocklist (${context.domainMatches.length})`,
+        value: truncateFieldValue(
+          context.domainMatches.map(formatDomainTechnicalBlock).join('\n\n'),
+        ),
         inline: false,
       });
     }

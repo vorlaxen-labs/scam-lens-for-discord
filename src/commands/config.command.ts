@@ -18,13 +18,13 @@ const ConfigCommand: BotCommand = {
     .addSubcommand((sub) =>
       sub
         .setName('log-channel')
-        .setDescription('Set the detection log channel')
+        .setDescription('Set or clear the detection log channel')
         .addChannelOption((option) =>
           option
             .setName('channel')
-            .setDescription('Log channel')
+            .setDescription('Log channel (omit to disable)')
             .addChannelTypes(ChannelType.GuildText)
-            .setRequired(true),
+            .setRequired(false),
         ),
     )
     .addSubcommand((sub) =>
@@ -114,11 +114,16 @@ const ConfigCommand: BotCommand = {
     const subcommand = interaction.options.getSubcommand();
 
     if (subcommand === 'log-channel') {
-      const channel = interaction.options.getChannel('channel', true);
-      settings.logChannelId = channel.id;
+      const channel = interaction.options.getChannel('channel');
+      settings.logChannelId = channel?.id ?? null;
       services.guildSettingsService.update(settings);
       await interaction.reply({
-        embeds: [EmbedBuilder.success('Log channel', `<#${channel.id}>`)],
+        embeds: [
+          EmbedBuilder.success(
+            'Log channel',
+            channel ? `<#${channel.id}>` : 'Disabled (cleared)',
+          ),
+        ],
         ephemeral: true,
       });
       return;

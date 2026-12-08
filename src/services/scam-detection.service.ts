@@ -10,7 +10,13 @@ import {
   buildMatchedValue,
   buildMetadataSnapshot,
 } from './detection-log.helpers.js';
-import type { DomainMatch, ImageMatch } from '../shared/types/index.js';
+import type {
+  ActionMode,
+  BehaviorMatch,
+  DetectionForensics,
+  DomainMatch,
+  ImageMatch,
+} from '../shared/types/index.js';
 import {
   ActionFlag,
   actionModeIncludes,
@@ -23,12 +29,18 @@ const COMPROMISED_ACCOUNT_DM =
 export interface MessageScanMatches {
   domainMatches: DomainMatch[];
   imageMatches: ImageMatch[];
+  behaviorMatches?: BehaviorMatch[];
+  probeMessages?: Message[];
+  source?: 'create' | 'update';
+  imageCount?: number;
 }
 
 export function computeTrustScore(
   domainMatches: DomainMatch[],
   imageMatches: ImageMatch[],
   strictThreshold: number,
+  behaviorMatches: BehaviorMatch[] = [],
+  hasProbeContext = false,
 ): number {
   const hasDomain = domainMatches.length > 0;
   const hasImage = imageMatches.length > 0;
@@ -44,10 +56,16 @@ export function computeTrustScore(
       if (bestImage.hammingDistance === 0) return 100;
       return Math.max(85, 95 - bestImage.hammingDistance * 2);
     }
-    return Math.max(40, 100 - bestImage.hammingDistance * 8);
+    const baseScore = Math.max(40, 100 - bestImage.hammingDistance * 8);
+    return hasProbeContext ? Math.min(95, baseScore + 15) : baseScore;
   }
 
   if (hasDomain) return 60;
+
+  if (behaviorMatches.length > 0) {
+    const pattern = behaviorMatches[0]!.pattern;
+    return pattern === 'probe_image_burst' ? 75 : 80;
+  }
 
   return 0;
 }
@@ -79,6 +97,17 @@ export function shouldApplyTimeout(timeoutEnabled: boolean, willBan: boolean): b
   return timeoutEnabled && !willBan;
 }
 
+export function shouldApplyQuarantineTimeout(
+  timeoutEnabled: boolean,
+  willBan: boolean,
+  actionMode: ActionMode,
+  hasBehavior: boolean,
+): boolean {
+  if (willBan) return false;
+  if (timeoutEnabled) return true;
+  return hasBehavior && actionModeIncludes(actionMode, ActionFlag.BAN);
+}
+
 export class ScamDetectionService {
   constructor(
     private readonly guildSettingsService: GuildSettingsService,
@@ -91,17 +120,112 @@ export class ScamDetectionService {
     const settings = this.guildSettingsService.getOrCreate(message.guildId);
     if (!settings.enabled) return;
 
-    const { domainMatches, imageMatches } = matches;
-    if (domainMatches.length === 0 && imageMatches.length === 0) return;
+    const {
+      domainMatches,
+      imageMatches,
+      behaviorMatches = [],
+      probeMessages = [],
+      source = 'create',
+      imageCount = 0,
+    } = matches;
+    if (domainMatches.length === 0 && imageMatches.length === 0 && behaviorMatches.length === 0) {
+      return;
+    }
 
-    const detectionType = buildDetectionType(domainMatches.length > 0, imageMatches.length > 0);
-    const matchedValue = buildMatchedValue(domainMatches, imageMatches);
+    const detectionType = buildDetectionType(
+      domainMatches.length > 0,
+      imageMatches.length > 0,
+      behaviorMatches.length > 0,
+    );
+    const matchedValue = buildMatchedValue(domainMatches, imageMatches, behaviorMatches);
     const hammingDistance = imageMatches[0]?.hammingDistance ?? null;
     const trustScore = computeTrustScore(
       domainMatches,
       imageMatches,
       settings.phashStrictThreshold,
+      behaviorMatches,
+      probeMessages.length > 0,
     );
+
+    const operationId = this.detectionLogService.createOperationId();
+    const autoBanEligible = shouldAutoBan(
+      domainMatches,
+      imageMatches,
+      settings.phashStrictThreshold,
+    );
+    const willBan =
+      autoBanEligible && actionModeIncludes(settings.actionMode, ActionFlag.BAN);
+
+    const actionResults: string[] = [];
+    let actionTaken = 'log';
+    let probeDeletedCount = 0;
+    let appliedTimeoutSeconds: number | null = null;
+
+    if (actionModeIncludes(settings.actionMode, ActionFlag.DELETE)) {
+      const deleted = await this.tryDeleteMessage(message);
+      actionResults.push(deleted ? 'delete:success' : 'delete:failed');
+      if (deleted) actionTaken = 'delete';
+
+      const deletedProbeIds = new Set<string>([message.id]);
+      for (const probeMessage of probeMessages) {
+        if (deletedProbeIds.has(probeMessage.id)) continue;
+        deletedProbeIds.add(probeMessage.id);
+        if (await this.tryDeleteMessage(probeMessage)) {
+          probeDeletedCount++;
+        }
+      }
+      if (probeMessages.length > 0) {
+        actionResults.push(`probes_deleted:${probeDeletedCount}/${probeMessages.length}`);
+      }
+    }
+
+    if (willBan) {
+      await this.sendWarningDm(message);
+      const banned = await this.tryBanMember(message);
+      actionResults.push(banned ? 'ban:success' : 'ban:failed');
+      actionTaken = banned ? 'ban' : 'ban_partial';
+    } else if (
+      shouldApplyQuarantineTimeout(
+        settings.timeoutEnabled,
+        willBan,
+        settings.actionMode,
+        behaviorMatches.length > 0,
+      )
+    ) {
+      const durationSeconds = settings.timeoutEnabled
+        ? settings.timeoutDurationSeconds
+        : settings.quarantineDurationSeconds;
+      const reason =
+        behaviorMatches.length > 0
+          ? 'Scam Lens: suspicious probe/image spam detected'
+          : 'Scam Lens: scam content detected';
+      const timedOut = await this.tryTimeoutMember(message, durationSeconds, reason);
+      actionResults.push(timedOut ? 'timeout:success' : 'timeout:failed');
+      if (timedOut) {
+        appliedTimeoutSeconds = durationSeconds;
+        actionTaken = actionTaken === 'delete' ? 'delete+timeout' : 'timeout';
+      } else if (actionTaken === 'log') {
+        actionTaken = 'timeout_partial';
+      }
+    }
+
+    const probeChannelIds = [...new Set(probeMessages.map((probe) => probe.channel.id))];
+    const probeMessageIds = probeMessages.map((probe) => probe.id);
+    const forensics: DetectionForensics = {
+      source,
+      editedAt: message.editedTimestamp
+        ? new Date(message.editedTimestamp).toISOString()
+        : null,
+      behaviorMatches,
+      probeCount: probeMessages.length,
+      probeDeletedCount,
+      probeChannelIds,
+      probeMessageIds,
+      imageCount,
+      autoBanEligible,
+      timeoutSeconds: appliedTimeoutSeconds,
+    };
+
     const metadataJson = buildMetadataSnapshot({
       id: message.id,
       channelId: message.channel.id,
@@ -116,44 +240,8 @@ export class ScamDetectionService {
         imageUrl: embed.image?.url ?? null,
         thumbnailUrl: embed.thumbnail?.url ?? null,
       })),
+      forensics,
     });
-
-    const operationId = this.detectionLogService.createOperationId();
-    const autoBanEligible = shouldAutoBan(
-      domainMatches,
-      imageMatches,
-      settings.phashStrictThreshold,
-    );
-    const willBan =
-      autoBanEligible && actionModeIncludes(settings.actionMode, ActionFlag.BAN);
-
-    const actionResults: string[] = [];
-    let actionTaken = 'log';
-
-    if (actionModeIncludes(settings.actionMode, ActionFlag.DELETE)) {
-      const deleted = await this.tryDeleteMessage(message);
-      actionResults.push(deleted ? 'delete:success' : 'delete:failed');
-      if (deleted) actionTaken = 'delete';
-    }
-
-    if (willBan) {
-      await this.sendWarningDm(message);
-      const banned = await this.tryBanMember(message);
-      actionResults.push(banned ? 'ban:success' : 'ban:failed');
-      actionTaken = banned ? 'ban' : 'ban_partial';
-    } else if (shouldApplyTimeout(settings.timeoutEnabled, willBan)) {
-      const timedOut = await this.tryTimeoutMember(
-        message,
-        settings.timeoutDurationSeconds,
-        'Scam Lens: scam content detected',
-      );
-      actionResults.push(timedOut ? 'timeout:success' : 'timeout:failed');
-      if (timedOut) {
-        actionTaken = actionTaken === 'delete' ? 'delete+timeout' : 'timeout';
-      } else if (actionTaken === 'log') {
-        actionTaken = 'timeout_partial';
-      }
-    }
 
     await this.detectionLogService.record({
       operationId,
@@ -170,6 +258,8 @@ export class ScamDetectionService {
       metadataJson,
       domainMatches,
       imageMatches,
+      behaviorMatches,
+      forensics,
       phashThreshold: settings.phashThreshold,
       phashStrictThreshold: settings.phashStrictThreshold,
       actionMode: settings.actionMode,

@@ -10,6 +10,7 @@ describe('detection-log helpers', () => {
     expect(buildDetectionType(true, true)).toBe('dual');
     expect(buildDetectionType(true, false)).toBe('domain');
     expect(buildDetectionType(false, true)).toBe('image');
+    expect(buildDetectionType(false, false, true)).toBe('behavior');
   });
 
   it('builds matched values', () => {
@@ -25,6 +26,17 @@ describe('detection-log helpers', () => {
     expect(
       buildMatchedValue([], [{ matchedHash: 'abcdef0123456789', hammingDistance: 2 }]),
     ).toBe('abcdef0123456789');
+    expect(
+      buildMatchedValue([], [], [
+        {
+          pattern: 'probe_image_burst',
+          probeCount: 1,
+          imageCount: 4,
+          distinctChannels: 1,
+          probeMessageIds: ['p-1'],
+        },
+      ]),
+    ).toBe('probe_image_burst (probes:1, images:4, channels:1)');
   });
 
   it('builds metadata snapshot with embed images', () => {

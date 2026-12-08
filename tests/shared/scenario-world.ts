@@ -9,6 +9,7 @@ import { MessageDedupRepository } from '../../src/infra/database/repositories/me
 import { DomainBlocklistService } from '../../src/services/domain-blocklist.service.js';
 import { GuildSettingsService } from '../../src/services/guild-settings.service.js';
 import { PhashService } from '../../src/services/phash.service.js';
+import { ProbeTrackerService } from '../../src/services/probe-tracker.service.js';
 import { ScamDetectionService } from '../../src/services/scam-detection.service.js';
 import type { DetectionLogService } from '../../src/services/detection-log.service.js';
 import { createTestDb } from '../helpers/test-db.js';
@@ -20,6 +21,7 @@ export type ScenarioWorld = {
   guildSettings: GuildSettingsService;
   detection: ScamDetectionService;
   phash: PhashService;
+  probeTracker: ProbeTrackerService;
   dedup: MessageDedupRepository;
   records: DetectionContext[];
   asServices: () => Services;
@@ -43,6 +45,7 @@ export function createScenarioWorld(): ScenarioWorld {
 
   const detection = new ScamDetectionService(guildSettings, detectionLog);
   const phash = new PhashService();
+  const probeTracker = new ProbeTrackerService();
   const dedup = new MessageDedupRepository(db);
 
   return {
@@ -51,6 +54,7 @@ export function createScenarioWorld(): ScenarioWorld {
     guildSettings,
     detection,
     phash,
+    probeTracker,
     dedup,
     records,
     asServices: () =>
@@ -61,6 +65,7 @@ export function createScenarioWorld(): ScenarioWorld {
         scamDetectionService: detection,
         detectionLogService: detectionLog,
         messageDedupRepository: dedup,
+        probeTrackerService: probeTracker,
       }) as Services,
     close: () => {
       db.close();
